@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDI Probe</title>
+<style>
+  :root { color-scheme: dark; --bg:#111318; --panel:#1a1d24; --line:#2a2f3a; --text:#e6e8ee; --muted:#8a93a5; --accent:#5bd1a0; --warn:#e0b458; --bad:#e06c6c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:2; }
+  h1 { font-size:14px; margin:0; letter-spacing:.04em; text-transform:uppercase; color:var(--accent); }
+  button, select, input, textarea { font:inherit; color:var(--text); background:#12151b; border:1px solid var(--line); border-radius:6px; padding:6px 9px; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#06120c; border-color:var(--accent); font-weight:700; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .status { color:var(--muted); }
+  .status.ok { color:var(--accent); }
+  .status.bad { color:var(--bad); }
+  main { display:grid; grid-template-columns: 260px 1fr; gap:0; min-height:calc(100vh - 57px); }
+  aside { border-right:1px solid var(--line); padding:12px; overflow:auto; }
+  section { padding:12px 16px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 8px; }
+  .dev { display:flex; gap:8px; align-items:center; padding:4px 0; font-size:12px; }
+  .dev .meta { color:var(--muted); font-size:11px; }
+  .pill { font-size:10px; padding:1px 6px; border-radius:99px; border:1px solid var(--line); color:var(--muted); }
+  .pill.on { color:var(--accent); border-color:var(--accent); }
+  .cols { display:grid; grid-template-columns: 1.35fr 1fr; gap:16px; }
+  .panel { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--panel); }
+  .scroll { max-height: 42vh; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { position:sticky; top:0; background:#151920; color:var(--muted); font-weight:600; z-index:1; }
+  tr:hover td { background:#1f242e; }
+  .hex { color:var(--warn); }
+  .sysex { color:#b79bff; }
+  .muted { color:var(--muted); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .grow { flex:1; min-width:160px; }
+  textarea { width:100%; resize:vertical; }
+  .footer-note { color:var(--muted); font-size:11px; margin-top:8px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } aside { border-right:0; border-bottom:1px solid var(--line); } .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>MIDI Probe</h1>
+  <button id="enable" class="primary">Enable MIDI</button>
+  <span id="status" class="status">not requested</span>
+  <span class="grow"></span>
+  <button id="clear">Clear log</button>
+  <button id="export">Export JSON</button>
+  <label class="muted"><input type="checkbox" id="autoscroll" checked> autoscroll</label>
+</header>
+
+<main>
+  <aside>
+    <h2>Inputs</h2>
+    <div id="inputs"><div class="muted">none</div></div>
+    <h2 style="margin-top:20px">Outputs</h2>
+    <select id="output" class="grow" style="width:100%"><option value="">none</option></select>
+    <h2 style="margin-top:20px">Summary</h2>
+    <div class="muted" style="font-size:11px">Unique controls seen, newest first. This is the mapping you build a library from.</div>
+    <div class="panel" style="margin-top:8px"><div class="scroll" style="max-height:50vh">
+      <table id="summary"><thead><tr><th>Control</th><th>Last</th><th>#</th></tr></thead><tbody></tbody></table>
+    </div></div>
+  </aside>
+
+  <div>
+    <section>
+      <div class="cols">
+        <div>
+          <h2>Live log</h2>
+          <div class="panel"><div class="scroll" id="logwrap">
+            <table id="log"><thead><tr><th>t (ms)</th><th>input</th><th>hex</th><th>decoded</th></tr></thead><tbody></tbody></table>
+          </div></div>
+        </div>
+        <div>
+          <h2>Send</h2>
+          <div class="panel" style="padding:12px">
+            <div class="row" style="margin-bottom:8px">
+              <button data-hex="F0 7E 7F 06 01 F7">Identity request</button>
+              <button data-hex="F0 7E 7F 09 01 F7">GM reset</button>
+            </div>
+            <textarea id="sendhex" rows="4" placeholder="F0 7E 7F 06 01 F7">F0 7E 7F 06 01 F7</textarea>
+            <div class="row" style="margin-top:8px">
+              <button id="send" class="primary">Send</button>
+              <span id="sendstatus" class="status"></span>
+            </div>
+            <div class="footer-note">
+              Hex bytes, spaces or commas. SysEx needs the Enable MIDI prompt to be accepted.
+              An identity request makes most devices reply with their manufacturer and model.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const state = { access: null, inputs: new Map(), outputs: new Map(), log: [], summary: new Map(), start: 0 };
+
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName = (n) => NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1);
+const hex = (data) => Array.from(data, (b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+function decode(data) {
+  if (!data || !data.length) return { label: '(empty)' };
+  const s = data[0];
+  if (s === 0xF0) return { label: 'SysEx', kind: 'sysex' };
+  if (s === 0xF7) return { label: 'SysEx end', kind: 'sysex' };
+  if (s >= 0xF8) {
+    const names = { 0xF8: 'Clock', 0xFA: 'Start', 0xFB: 'Continue', 0xFC: 'Stop', 0xFE: 'Active sensing', 0xFF: 'Reset' };
+    return { label: names[s] || ('System ' + s.toString(16)) };
+  }
+  if (s >= 0xF1) {
+    const names = { 0xF1: 'MTC quarter frame', 0xF2: 'Song position', 0xF3: 'Song select', 0xF6: 'Tune request' };
+    return { label: names[s] || ('System ' + s.toString(16)) };
+  }
+  const type = s & 0xF0, ch = (s & 0x0F) + 1;
+  const d1 = data[1] ?? 0, d2 = data[2] ?? 0;
+  switch (type) {
+    case 0x80: return { label: `Note off  ch${ch} ${noteName(d1)} (${d1}) vel ${d2}`, key: `note:${ch}:${d1}`, value: d2 };
+    case 0x90: return { label: `Note on   ch${ch} ${noteName(d1)} (${d1}) vel ${d2}`, key: `note:${ch}:${d1}`, value: d2, kind: d2 === 0 ? 'off' : 'on' };
+    case 0xA0: return { label: `Poly AT   ch${ch} ${noteName(d1)} (${d1}) ${d2}`, key: `pat:${ch}:${d1}`, value: d2 };
+    case 0xB0: return { label: `CC        ch${ch} cc${d1} = ${d2}`, key: `cc:${ch}:${d1}`, value: d2 };
+    case 0xC0: return { label: `Program   ch${ch} ${d1}`, key: `pc:${ch}`, value: d1 };
+    case 0xD0: return { label: `Chan AT   ch${ch} ${d1}`, key: `cat:${ch}`, value: d1 };
+    case 0xE0: return { label: `Pitch     ch${ch} ${(d2 << 7) | d1}`, key: `pb:${ch}`, value: (d2 << 7) | d1 };
+    default: return { label: 'Unknown ' + s.toString(16) };
+  }
+}
+
+function summarize(key, label, value) {
+  const existing = state.summary.get(key);
+  if (existing) { existing.count++; existing.value = value; existing.t = performance.now(); }
+  else state.summary.set(key, { key, label, value, count: 1, t: performance.now() });
+  renderSummary();
+}
+
+function renderSummary() {
+  const rows = [...state.summary.values()].sort((a, b) => b.t - a.t);
+  const body = $('summary').tBodies[0];
+  body.replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${esc(r.label)}</td><td>${r.value ?? ''}</td><td>${r.count}</td>`;
+    return tr;
+  }));
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function onMessage(input, event) {
+  const data = event.data;
+  const info = decode(data);
+  const rel = Math.round(performance.now() - state.start);
+  const rec = { t: rel, input: input.name, id: input.id, hex: hex(data), data: Array.from(data), decoded: info.label };
+  state.log.push(rec);
+  if (state.log.length > 5000) state.log.shift();
+
+  const body = $('log').tBodies[0];
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td class="muted">${rel}</td><td>${esc(input.name)}</td><td class="hex ${info.kind === 'sysex' ? 'sysex' : ''}">${rec.hex}</td><td>${esc(info.label)}</td>`;
+  body.appendChild(tr);
+  while (body.rows.length > 500) body.deleteRow(0);
+  if ($('autoscroll').checked) $('logwrap').scrollTop = $('logwrap').scrollHeight;
+
+  if (info.key) summarize(info.key, info.label.replace(/\s+=\s+.*$/, '').replace(/\s+\d+$/, ''), info.value);
+}
+
+function attach(input) {
+  input.onmidimessage = (e) => onMessage(input, e);
+  state.inputs.set(input.id, input);
+  renderDevices();
+}
+
+function renderDevices() {
+  const inputs = [...state.inputs.values()];
+  $('inputs').replaceChildren(...(inputs.length ? inputs.map((i) => {
+    const div = document.createElement('div');
+    div.className = 'dev';
+    div.innerHTML = `<span class="pill ${i.state}">${i.state}</span><span><div>${esc(i.name)}</div><div class="meta">${esc(i.manufacturer || '')} ${esc(i.version || '')}</div></span>`;
+    return div;
+  }) : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'none' })]));
+
+  const outputs = [...state.outputs.values()];
+  const sel = $('output');
+  const prev = sel.value;
+  sel.replaceChildren(new Option('none', ''), ...outputs.map((o) => new Option(o.name, o.id)));
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function addInput(input) {
+  attach(input);
+  input.onstatechange = renderDevices;
+}
+
+async function enable() {
+  $('status').textContent = 'requesting…';
+  try {
+    const access = await navigator.requestMIDIAccess({ sysex: true });
+    state.access = access;
+    state.start = performance.now();
+    access.inputs.forEach(addInput);
+    access.outputs.forEach((o) => state.outputs.set(o.id, o));
+    access.onstatechange = (e) => {
+      const p = e.port;
+      if (p.type === 'input') { attach(p); }
+      if (p.type === 'output') { state.outputs.set(p.id, p); renderDevices(); }
+      $('status').textContent = `${access.inputs.size} input(s), ${access.outputs.size} output(s)`;
+    };
+    renderDevices();
+    $('status').textContent = `${access.inputs.size} input(s), ${access.outputs.size} output(s)`;
+    $('status').className = 'status ok';
+    $('enable').disabled = true;
+  } catch (err) {
+    $('status').textContent = 'MIDI denied: ' + err.message;
+    $('status').className = 'status bad';
+  }
+}
+
+function parseHex(text) {
+  const cleaned = text.replace(/0x/gi, '').split(/[\s,;]+/).filter(Boolean);
+  return cleaned.map((h) => {
+    const v = parseInt(h, 16);
+    if (Number.isNaN(v)) throw new Error('bad byte: ' + h);
+    return clamp255(v);
+  });
+}
+
+function send() {
+  const out = state.outputs.get($('output').value);
+  if (!out) { $('sendstatus').textContent = 'pick an output'; return; }
+  try {
+    const bytes = parseHex($('sendhex').value);
+    out.send(bytes);
+    $('sendstatus').textContent = `sent ${bytes.length} byte(s)`;
+  } catch (err) {
+    $('sendstatus').textContent = err.message;
+  }
+}
+
+function exportJson() {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    inputs: [...state.inputs.values()].map((i) => ({ id: i.id, name: i.name, manufacturer: i.manufacturer, version: i.version, state: i.state })),
+    outputs: [...state.outputs.values()].map((o) => ({ id: o.id, name: o.name, manufacturer: o.manufacturer, version: o.version, state: o.state })),
+    summary: [...state.summary.values()],
+    log: state.log,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'midi-probe-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+$('enable').addEventListener('click', enable);
+$('clear').addEventListener('click', () => { state.log = []; state.summary.clear(); $('log').tBodies[0].replaceChildren(); renderSummary(); });
+$('export').addEventListener('click', exportJson);
+$('send').addEventListener('click', send);
+document.querySelectorAll('button[data-hex]').forEach((b) => b.addEventListener('click', () => { $('sendhex').value = b.dataset.hex; }));
+
+if (!navigator.requestMIDIAccess) {
+  $('status').textContent = 'Web MIDI not supported in this browser';
+  $('status').className = 'status bad';
+  $('enable').disabled = true;
+}
+</script>
+</body>
+</html>

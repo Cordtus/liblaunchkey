@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launchkey Mk2 demo</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e1014; --panel:#171a21; --line:#2a2f3a; --text:#e6e8ee; --muted:#8a93a5; --accent:#5bd1a0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 ui-monospace, Menlo, monospace; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:12px; align-items:center; padding:14px 18px; border-bottom:1px solid var(--line); background:var(--panel); }
+  h1 { font-size:14px; margin:0; text-transform:uppercase; letter-spacing:.06em; color:var(--accent); }
+  button { font:inherit; color:var(--text); background:#12151b; border:1px solid var(--line); border-radius:6px; padding:6px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  main { padding:18px; display:grid; grid-template-columns: auto 1fr; gap:24px; align-items:start; }
+  .grid { display:grid; grid-template-columns: repeat(8, 46px); grid-auto-rows: 46px; gap:8px; }
+  .pad { border:1px solid var(--line); border-radius:8px; background:#12151b; cursor:pointer; transition:background .08s; }
+  .pad:hover { border-color:var(--accent); }
+  .row-label { grid-column: 1 / -1; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; }
+  .pad.lit { box-shadow:0 0 12px currentColor; }
+  .col { display:flex; flex-direction:column; gap:14px; }
+  .bars { display:grid; grid-template-columns: repeat(8, 1fr); gap:6px; max-width:420px; }
+  .bar { height:8px; background:#12151b; border-radius:4px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0%; background:var(--accent); }
+  .barlabel { font-size:10px; color:var(--muted); }
+  .readout { color:var(--muted); }
+  .readout b { color:var(--text); font-weight:600; }
+  .pills { display:flex; gap:8px; flex-wrap:wrap; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Launchkey Mk2</h1>
+  <button id="connect">Connect</button>
+  <span id="status" class="readout">not connected</span>
+</header>
+<main>
+  <div>
+    <div class="grid" id="pads"></div>
+  </div>
+  <div class="col">
+    <div class="readout">Last key: <b id="key">—</b></div>
+    <div class="readout">Last pad: <b id="pad">—</b></div>
+    <div class="readout">Last button: <b id="button">—</b></div>
+    <div class="pills" id="devices"></div>
+    <div>
+      <div class="barlabel">Pots 1–8</div>
+      <div class="bars" id="pots"></div>
+    </div>
+    <div>
+      <div class="barlabel">Sliders 1–9</div>
+      <div class="bars" id="sliders"></div>
+    </div>
+    <div class="pills">
+      <button id="mode">Extended mode</button>
+      <button id="flash">Flash pad 1</button>
+      <button id="pulse">Pulse pad 9</button>
+      <button id="rounds">Round pads</button>
+      <button id="reset">Reset LEDs</button>
+    </div>
+    <div class="readout" id="hint">
+      In Extended mode, the 3 arrows toggle pots, sliders, and pads into DAW
+      control. Hold the top arrow and press a pad or transport button for the
+      secondary functions.
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { LaunchkeyMk2, COLORS } from '../lib/launchkey-mk2.js';
+
+const CYCLE = [COLORS.OFF, COLORS.RED, COLORS.GREEN, COLORS.BLUE, COLORS.WHITE];
+const CSS = { [COLORS.RED]: '#e05555', [COLORS.GREEN]: '#5bd16a', [COLORS.BLUE]: '#5b9bd1', [COLORS.WHITE]: '#e6e8ee' };
+const $ = (id) => document.getElementById(id);
+const lk = new LaunchkeyMk2();
+const colors = new Array(16).fill(COLORS.OFF);
+
+const padsEl = $('pads');
+padsEl.insertAdjacentHTML('beforeend', '<div class="row-label">Top row</div>');
+for (let pad = 1; pad <= 8; pad++) padsEl.appendChild(makePad(pad));
+padsEl.insertAdjacentHTML('beforeend', '<div class="row-label">Bottom row</div>');
+for (let pad = 9; pad <= 16; pad++) padsEl.appendChild(makePad(pad));
+
+function makePad(pad) {
+  const el = document.createElement('button');
+  el.className = 'pad';
+  el.title = `Pad ${pad}`;
+  el.addEventListener('click', () => {
+    const next = CYCLE[(CYCLE.indexOf(colors[pad - 1]) + 1) % CYCLE.length];
+    colors[pad - 1] = next;
+    lk.setPad(pad, next);
+    paint(pad);
+  });
+  return el;
+}
+
+function paint(pad) {
+  const el = padsEl.querySelectorAll('.pad')[pad - 1];
+  const color = colors[pad - 1];
+  el.style.color = CSS[color] || 'transparent';
+  el.style.background = color ? (CSS[color] + '33') : '#12151b';
+  el.classList.toggle('lit', color !== COLORS.OFF);
+}
+
+for (let pad = 1; pad <= 16; pad++) paint(pad);
+
+const meters = (id, count) => {
+  const el = $(id);
+  for (let i = 0; i < count; i++) {
+    el.insertAdjacentHTML('beforeend', `<div><div class="bar"><i></i></div><div class="barlabel">${i + 1}</div></div>`);
+  }
+};
+meters('pots', 8);
+meters('sliders', 9);
+
+const setBar = (id, index, value) => {
+  $(id).children[index].querySelector('i').style.width = `${(value / 127) * 100}%`;
+};
+
+$('connect').addEventListener('click', async () => {
+  try {
+    await lk.connect();
+    $('status').textContent = `connected: ${lk.deviceNames.join(', ')}`;
+    $('devices').textContent = lk.deviceNames.join(' · ');
+    lk.requestStatus();
+  } catch (error) {
+    $('status').textContent = error.message;
+  }
+});
+
+lk.on('key', ({ name, down, velocity }) => {
+  if (down) $('key').textContent = `${name}, vel ${velocity}`;
+});
+lk.on('pad', ({ pad, row, col, velocity, down }) => {
+  $('pad').textContent = `pad ${pad} (r${row}c${col}), vel ${velocity}, ${down ? 'down' : 'up'}`;
+  colors[pad - 1] = down ? COLORS.GREEN : COLORS.OFF;
+  lk.setPad(pad, colors[pad - 1]);
+  paint(pad);
+});
+lk.on('pot', ({ pot, normalized }) => setBar('pots', pot - 1, normalized * 127));
+lk.on('slider', ({ slider, normalized }) => setBar('sliders', slider - 1, normalized * 127));
+lk.on('button', ({ button, down }) => { if (down) $('button').textContent = `button ${button}`; });
+lk.on('transport', ({ button, down }) => { if (down) $('button').textContent = `transport ${button}`; });
+lk.on('nav', ({ button, down }) => { if (down) $('button').textContent = `nav ${button}`; });
+lk.on('wheel', ({ wheel, value }) => { $('button').textContent = `${wheel} ${value}`; });
+lk.on('round', ({ which, down }) => { if (down) $('button').textContent = `round ${which}`; });
+lk.on('section', ({ section, on }) => {
+  $('button').textContent = `section ${section} ${on ? 'on' : 'off'}`;
+  $('status').textContent = `${section}: ${on ? 'InControl (DAW)' : 'Basic MIDI'}`;
+});
+lk.on('mode', ({ extended }) => {
+  $('mode').textContent = extended ? 'Basic mode' : 'Extended mode';
+  $('status').textContent = extended ? 'Extended mode: the 3 arrows are live' : 'Basic mode';
+});
+lk.on('ledStatus', (s) => { $('status').textContent = `InControl: pads ${s.pads}, pots ${s.pots}, sliders ${s.sliders}, mute ${s.muteSolo}`; });
+
+$('mode').addEventListener('click', () => {
+  lk.setMode(lk.mode === 'extended' ? 'basic' : 'extended');
+});
+
+$('flash').addEventListener('click', () => {
+  colors[0] = COLORS.RED;
+  lk.setPad(1, COLORS.RED);
+  lk.setPadFlash(1, COLORS.BLUE);
+  paint(1);
+});
+$('pulse').addEventListener('click', () => {
+  colors[8] = COLORS.BLUE;
+  lk.setPad(9, COLORS.BLUE);
+  lk.setPadPulse(9, COLORS.GREEN);
+  paint(9);
+});
+$('rounds').addEventListener('click', () => {
+  lk.setRound('upper', COLORS.RED);
+  lk.setRound('lower', COLORS.GREEN);
+  lk.setMuteSolo(true);
+});
+$('reset').addEventListener('click', () => {
+  lk.resetPads();
+  for (let i = 0; i < colors.length; i++) colors[i] = COLORS.OFF;
+  for (let pad = 1; pad <= 16; pad++) paint(pad);
+});
+</script>
+</body>
+</html>
