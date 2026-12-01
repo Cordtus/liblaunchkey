@@ -4,6 +4,11 @@ A zero-dependency Web MIDI library for the **Novation Launchkey Mk2** (49-key).
 It exposes the keys, 16 velocity pads, 8 pots, 9 sliders, buttons, wheels, and
 the RGB pad LEDs.
 
+![Launchkey Mk2 49 control map](assets/launchkey-mk2-49-map.png)
+
+*Control map. Numbers match the legend. Values are Basic mode unless noted.
+Product image © Focusrite Audio Engineering Ltd. Used for identification.*
+
 ## Run
 
 ```fish
