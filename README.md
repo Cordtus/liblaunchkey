@@ -107,7 +107,7 @@ lk.on('pad', ({ pad, velocity, down }) => {
 
 ## Modes and InControl sections
 
-The device has two independent layers. Do not confuse them.
+The device has **two independent layers**.
 
 | Layer | Values | Source |
 |---|---|---|
