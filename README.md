@@ -6,8 +6,23 @@ the RGB pad LEDs.
 
 ![Launchkey Mk2 49 control map](assets/launchkey-mk2-49-map.png)
 
-*Control map. Numbers match the legend. Values are Basic mode unless noted.
-Product image © Focusrite Audio Engineering Ltd. Used for identification.*
+| # | Area | Message |
+|---|------|---------|
+| 1 | Keys | notes 36–84, ch 1 |
+| 2 | Pitch / Mod | pitch bend, CC 1 |
+| 3 | Octave / Transpose | no MIDI |
+| 4 | Display | tempo and parameter value |
+| 5 | Track / MIDI channel | CC 102–103 |
+| 6 | Sliders 1–9 | CC 41–48, CC 7 |
+| 7 | Buttons 1–9 | CC 51–59 |
+| 8 | Pots 1–8 | CC 21–28 |
+| 9 | InControl | notes 13–15, ch 16, Extended |
+| 10 | Pads 1–16 | notes 36–51, ch 10 |
+| 11 | Round pads / Scene | CC 104–105 |
+| 12 | Transport | CC 112–117 |
+
+*Values are Basic mode unless noted. Product image © Focusrite Audio
+Engineering Ltd. Used for identification.*
 
 ## Run
 
