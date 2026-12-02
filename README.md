@@ -52,7 +52,7 @@ Engineering Ltd. Used for identification.*
 </script>
 ```
 
-No SysEx permission is needed. The browser asks for MIDI access only.
+The browser will ask for MIDI device access/control. Approve this so it can connect.
 
 ## Events
 
@@ -82,7 +82,7 @@ No SysEx permission is needed. The browser asks for MIDI access only.
 
 ## LEDs
 
-The 16 pads have RGB LEDs. The colour byte is a palette index, not RGB.
+The 16 pads have RGB LEDs where the color byte is a palette index.
 
 ```js
 lk.setPad(1, COLORS.RED);
@@ -208,7 +208,7 @@ While you hold it:
 
 | Method | Use |
 |---|---|
-| `setPad(pad, color)` | Steady colour. |
+| `setPad(pad, color)` | Steady color. |
 | `setAllPads(color)` | All 16 pads. |
 | `setPadRow(row, color)` | Top or bottom row. |
 | `setPads(colors)` | 16 values. `null` leaves a pad alone. |
